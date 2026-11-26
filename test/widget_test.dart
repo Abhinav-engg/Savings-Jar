@@ -1,30 +1,70 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
-
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:google_fonts/google_fonts.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:savings_jar/main.dart';
 
 void main() {
-  testWidgets('Counter increments smoke test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
+  setUpAll(() {
+    GoogleFonts.config.allowRuntimeFetching = false;
+  });
+
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+  });
+
+  testWidgets('Shows AskName screen when savedName is null', (WidgetTester tester) async {
     await tester.pumpWidget(const MyApp());
 
-    // Verify that our counter starts at 0.
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('1'), findsNothing);
+    expect(find.text('Hey Buddy!'), findsOneWidget);
+    expect(find.text('Wanna tell me your name?'), findsOneWidget);
+  });
 
-    // Tap the '+' icon and trigger a frame.
-    await tester.tap(find.byIcon(Icons.add));
-    await tester.pump();
+  testWidgets('Shows HomeScreen and handles add, withdraw, and goal updates',
+      (WidgetTester tester) async {
+    await tester.pumpWidget(const MyApp(savedName: 'Alex'));
+    await tester.pumpAndSettle();
 
-    // Verify that our counter has incremented.
-    expect(find.text('0'), findsNothing);
-    expect(find.text('1'), findsOneWidget);
+    expect(find.text('Welcome, Alex!'), findsOneWidget);
+    expect(find.text('₹0'), findsNWidgets(2));
+
+    // Add money
+    await tester.enterText(find.byType(TextField), '500');
+    await tester.tap(find.text('+ Add Money'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('₹500'), findsOneWidget);
+    expect(find.text('Added to jar'), findsOneWidget);
+    expect(find.text('+₹500'), findsOneWidget);
+
+    // Prevent withdrawing more than current savings
+    await tester.enterText(find.byType(TextField), '700');
+    await tester.tap(find.text('- Withdraw'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Insufficient savings'), findsOneWidget);
+    expect(find.text('₹500'), findsOneWidget);
+    expect(find.text('Withdrawn'), findsNothing);
+
+    // Valid withdrawal
+    await tester.enterText(find.byType(TextField), '200');
+    await tester.tap(find.text('- Withdraw'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('₹300'), findsOneWidget);
+    expect(find.text('Withdrawn'), findsOneWidget);
+    expect(find.text('-₹200'), findsOneWidget);
+
+    // Set goal
+    await tester.tap(find.byIcon(Icons.edit));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Set New Goal'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).last, '1000');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('₹1000'), findsOneWidget);
   });
 }

@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import '../theme/Appcolors.dart';
+import '../theme/app_colors.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -23,16 +23,24 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _loadData() async {
     final prefs = await SharedPreferences.getInstance();
+    if (!mounted) return;
+
+    List<Map<String, dynamic>> loadedTransactions = [];
+    String? savedTransactions = prefs.getString('transactions');
+    if (savedTransactions != null) {
+      try {
+        List<dynamic> decodedList = jsonDecode(savedTransactions);
+        loadedTransactions =
+            decodedList.map((item) => Map<String, dynamic>.from(item)).toList();
+      } catch (_) {
+        loadedTransactions = [];
+      }
+    }
 
     setState(() {
       currentSavings = prefs.getDouble('currentSavings') ?? 0.0;
       goalAmount = prefs.getDouble('goalAmount') ?? 0.0;
-
-      String? savedTransactions = prefs.getString('transactions');
-      if (savedTransactions != null) {
-        List<dynamic> decodedList = jsonDecode(savedTransactions);
-        transactions = decodedList.map((item) => Map<String, dynamic>.from(item)).toList();
-      }
+      transactions = loadedTransactions;
     });
   }
 
@@ -52,8 +60,14 @@ class _HomeScreenState extends State<HomeScreen> {
     _loadData();
   }
 
+  @override
+  void dispose() {
+    _amountController.dispose();
+    super.dispose();
+  }
+
   void _handleAddMoney() {
-    double? amount = double.tryParse(_amountController.text);
+    double? amount = double.tryParse(_amountController.text.trim());
     if (amount != null && amount > 0) {
       setState(() {
         currentSavings += amount;
@@ -70,12 +84,17 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _handleWithdrawMoney() {
-    double? amount = double.tryParse(_amountController.text);
+    double? amount = double.tryParse(_amountController.text.trim());
     if (amount != null && amount > 0) {
+      if (amount > currentSavings) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Insufficient savings')),
+        );
+        return;
+      }
+
       setState(() {
         currentSavings -= amount;
-        if (currentSavings < 0) currentSavings = 0;
-
         transactions.insert(0, {
           "title": "Withdrawn",
           "amount": amount,
@@ -89,63 +108,16 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _setGoalDialog() async {
-    final TextEditingController goalController = TextEditingController();
-
-    await showDialog(
+    final double? newGoal = await showDialog<double>(
       context: context,
-      builder: (context) {
-        return AlertDialog(
-          backgroundColor: AppColors.secondaryColor,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-          title: Text(
-            "Set New Goal",
-            style: GoogleFonts.poppins(fontWeight: FontWeight.bold, color: Colors.black87),
-          ),
-          content: TextField(
-            controller: goalController,
-            keyboardType: TextInputType.number,
-            style: GoogleFonts.poppins(fontSize: 18, color: Colors.black87),
-            decoration: InputDecoration(
-              hintText: "Enter new target",
-              prefixText: "₹ ",
-              prefixStyle: GoogleFonts.poppins(fontSize: 18, color: Colors.black87),
-              filled: true,
-              fillColor: AppColors.primaryColor,
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(15),
-                borderSide: BorderSide.none,
-              ),
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: Text("Cancel", style: GoogleFonts.poppins(color: Colors.black54)),
-            ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.black87,
-                foregroundColor: AppColors.primaryColor,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
-                ),
-              ),
-              onPressed: () {
-                double? newGoal = double.tryParse(goalController.text);
-                if (newGoal != null && newGoal > 0) {
-                  setState(() {
-                    goalAmount = newGoal;
-                  });
-                  _saveData();
-                  Navigator.pop(context);
-                }
-              },
-              child: Text("Save", style: GoogleFonts.poppins(fontWeight: FontWeight.w600)),
-            ),
-          ],
-        );
-      },
+      builder: (context) => const _SetGoalDialog(),
     );
+    if (newGoal != null && newGoal > 0 && mounted) {
+      setState(() {
+        goalAmount = newGoal;
+      });
+      _saveData();
+    }
   }
 
   @override
@@ -373,6 +345,73 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _SetGoalDialog extends StatefulWidget {
+  const _SetGoalDialog();
+
+  @override
+  State<_SetGoalDialog> createState() => _SetGoalDialogState();
+}
+
+class _SetGoalDialogState extends State<_SetGoalDialog> {
+  final TextEditingController _goalController = TextEditingController();
+
+  @override
+  void dispose() {
+    _goalController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      backgroundColor: AppColors.secondaryColor,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      title: Text(
+        "Set New Goal",
+        style: GoogleFonts.poppins(fontWeight: FontWeight.bold, color: Colors.black87),
+      ),
+      content: TextField(
+        controller: _goalController,
+        keyboardType: TextInputType.number,
+        style: GoogleFonts.poppins(fontSize: 18, color: Colors.black87),
+        decoration: InputDecoration(
+          hintText: "Enter new target",
+          prefixText: "₹ ",
+          prefixStyle: GoogleFonts.poppins(fontSize: 18, color: Colors.black87),
+          filled: true,
+          fillColor: AppColors.primaryColor,
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(15),
+            borderSide: BorderSide.none,
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text("Cancel", style: GoogleFonts.poppins(color: Colors.black54)),
+        ),
+        ElevatedButton(
+          style: ElevatedButton.styleFrom(
+            backgroundColor: Colors.black87,
+            foregroundColor: AppColors.primaryColor,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(10),
+            ),
+          ),
+          onPressed: () {
+            double? newGoal = double.tryParse(_goalController.text.trim());
+            if (newGoal != null && newGoal > 0) {
+              Navigator.pop(context, newGoal);
+            }
+          },
+          child: Text("Save", style: GoogleFonts.poppins(fontWeight: FontWeight.w600)),
+        ),
+      ],
     );
   }
 }
